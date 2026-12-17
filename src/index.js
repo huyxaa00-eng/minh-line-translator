@@ -8,7 +8,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/") {
-      return json({ status: "ok", service: "MINH LINE TRANSLATOR", version: "2.0.0" });
+      return json({ status: "ok", service: "MINH LINE TRANSLATOR", version: "3.0.0" });
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ status: "healthy", timestamp: new Date().toISOString() });
@@ -93,17 +93,19 @@ async function translateToVietnamese(input, env) {
   }
 
   const providers = [];
+  // Official authenticated providers first. Public web endpoints are unstable and
+  // may block Cloudflare Workers; keep them only as last-resort fallback.
   if (env.GOOGLE_TRANSLATE_API_KEY) {
-    providers.push(["Google Cloud Translate", () => googleCloudTranslate(text, env.GOOGLE_TRANSLATE_API_KEY)]);
+    providers.push(["Google Cloud Translation Basic v2", () => googleCloudTranslate(text, env.GOOGLE_TRANSLATE_API_KEY)]);
   }
   if (env.DEEPL_AUTH_KEY) {
-    providers.push(["DeepL", () => deepLTranslate(text, env.DEEPL_AUTH_KEY)]);
+    providers.push(["DeepL API", () => deepLTranslate(text, env.DEEPL_AUTH_KEY)]);
   }
   providers.push(
-    ["Google Web Translate", () => googleWebTranslate(text)],
-    ["Lingva public 1", () => lingvaTranslate(text, "https://lingva.ml")],
-    ["Lingva public 2", () => lingvaTranslate(text, "https://translate.plausibility.cloud")],
-    ["MyMemory", () => myMemoryTranslate(text)]
+    ["Google Web Translate (unofficial)", () => googleWebTranslate(text)],
+    ["Lingva public 1 (unofficial)", () => lingvaTranslate(text, "https://lingva.ml")],
+    ["Lingva public 2 (unofficial)", () => lingvaTranslate(text, "https://translate.plausibility.cloud")],
+    ["MyMemory (unofficial)", () => myMemoryTranslate(text)]
   );
 
   const errors = [];
@@ -187,12 +189,12 @@ async function fetchJson(url, options = {}) {
     const response = await fetch(url, {
       ...options,
       signal: controller.signal,
-      headers: { "User-Agent": "MinhLineTranslator/2.0", ...(options.headers || {}) }
+      headers: { "User-Agent": "MinhLineTranslator/3.0", ...(options.headers || {}) }
     });
     const body = await response.text();
     if (!response.ok) {
       const retryAfter = response.headers.get("retry-after");
-      throw new Error("HTTP " + response.status + (retryAfter ? " retry-after=" + retryAfter : "") + " " + body.slice(0, 180));
+      throw new Error("HTTP " + response.status + (retryAfter ? " retry-after=" + retryAfter : "") + " " + body.replace(/\\s+/g, " ").slice(0, 300));
     }
     try {
       return JSON.parse(body);

@@ -8,7 +8,7 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/") {
-      return json({ status: "ok", service: "MINH LINE TRANSLATOR", version: "3.0.0" });
+      return json({ status: "ok", service: "MINH LINE TRANSLATOR", version: "4.0.0" });
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ status: "healthy", timestamp: new Date().toISOString() });
@@ -67,8 +67,12 @@ async function processEvents(events, env) {
       await replyToLine(env.LINE_CHANNEL_ACCESS_TOKEN, event.replyToken, translated);
     } catch (error) {
       console.error("EVENT_PROCESS_ERROR", safeError(error));
-      // LINE reply tokens expire quickly and are single-use. Make one best-effort
-      // reply rather than retrying a failed reply with the same token.
+      // If LINE itself rejected the token (401/403), a second reply using the
+      // same token cannot work. Log clearly and avoid wasting the single-use token.
+      if (/LINE reply HTTP (401|403)/.test(String(error?.message || error))) {
+        console.error("LINE_TOKEN_INVALID_OR_REVOKED: refresh LINE_CHANNEL_ACCESS_TOKEN in Cloudflare Worker Secrets");
+        continue;
+      }
       await replyToLine(
         env.LINE_CHANNEL_ACCESS_TOKEN,
         event.replyToken,
@@ -101,6 +105,9 @@ async function translateToVietnamese(input, env) {
   if (env.DEEPL_AUTH_KEY) {
     providers.push(["DeepL API", () => deepLTranslate(text, env.DEEPL_AUTH_KEY)]);
   }
+  if (env.LIBRETRANSLATE_URL) {
+    providers.push(["LibreTranslate (configured instance)", () => libreTranslate(text, env.LIBRETRANSLATE_URL, env.LIBRETRANSLATE_API_KEY)]);
+  }
   providers.push(
     ["Google Web Translate (unofficial)", () => googleWebTranslate(text)],
     ["Lingva public 1 (unofficial)", () => lingvaTranslate(text, "https://lingva.ml")],
@@ -130,6 +137,19 @@ async function translateToVietnamese(input, env) {
 
   console.error("TRANSLATE_ALL_PROVIDERS_FAILED", errors.join(" | "));
   throw new Error("All translation providers failed");
+}
+
+async function libreTranslate(text, baseUrl, apiKey) {
+  const endpoint = baseUrl.replace(/\\/+$/, "") + "/translate";
+  const payload = { q: text, source: "auto", target: "vi", format: "text" };
+  if (apiKey) payload.api_key = apiKey;
+  const data = await fetchJson(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Accept": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (!data?.translatedText) throw new Error("LibreTranslate returned empty result");
+  return data.translatedText;
 }
 
 async function googleWebTranslate(text) {

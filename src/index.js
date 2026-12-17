@@ -140,7 +140,7 @@ async function translateToVietnamese(input, env) {
 }
 
 async function libreTranslate(text, baseUrl, apiKey) {
-  const endpoint = baseUrl.replace(/\\/+$/, "") + "/translate";
+  const endpoint = baseUrl.replace(/\/+$/, "") + "/translate";
   const payload = { q: text, source: "auto", target: "vi", format: "text" };
   if (apiKey) payload.api_key = apiKey;
   const data = await fetchJson(endpoint, {
